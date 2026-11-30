@@ -1,6 +1,6 @@
 package com.depi.bank.api;
 
-import com.depi.bank.domain.account.Account;
+import com.depi.bank.domain.Account;
 import com.depi.bank.domain.account.AccountType;
 import com.depi.bank.exception.BankException;
 import com.depi.bank.exception.ErrorCode;
@@ -47,22 +47,20 @@ public class AccountController {
     ) {}
 
     public record AccountResponse(
-            UUID id,
+            Long id,
             String accountNumber,
             String accountType,
             String status,
             BigDecimal balance,
-            String currency,
             BigDecimal annualInterestRate,
             Integer termMonths,
-            java.time.Instant maturityDate
+            java.time.LocalDate maturityDate
     ) {}
 
     public record CloseAccountResponse(
             String accountNumber,
             String status,
-            BigDecimal balance,
-            String currency
+            BigDecimal balance
     ) {}
 
     @PostMapping
@@ -100,19 +98,17 @@ public class AccountController {
 
         return ResponseEntity.ok(new CloseAccountResponse(
                 closed.getAccountNumber(),
-                closed.getStatus().name(),
-                closed.getBalance(),
-                closed.getCurrency()));
+                closed.getStatus(),
+                closed.getBalance()));
     }
 
     private AccountResponse toResponse(Account account) {
         return new AccountResponse(
                 account.getId(),
                 account.getAccountNumber(),
-                account.getType().name(),
-                account.getStatus().name(),
+                account.getAccountType(),
+                account.getStatus(),
                 account.getBalance(),
-                account.getCurrency(),
                 account.getAnnualInterestRate(),
                 account.getTermMonths(),
                 account.getMaturityDate());

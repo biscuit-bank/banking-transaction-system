@@ -1,14 +1,13 @@
 package com.depi.bank.service;
 
-import com.depi.bank.domain.account.Account;
-import com.depi.bank.domain.account.AccountStatus;
-import com.depi.bank.domain.account.AccountType;
-import com.depi.bank.domain.account.LedgerEntry;
-import com.depi.bank.domain.account.TransactionType;
+import com.depi.bank.domain.Account;
+import com.depi.bank.domain.Role;
+import com.depi.bank.domain.User;
+import com.depi.bank.domain.Transaction;
 import com.depi.bank.exception.BankException;
 import com.depi.bank.exception.ErrorCode;
 import com.depi.bank.repository.AccountRepository;
-import com.depi.bank.repository.LedgerRepository;
+import com.depi.bank.repository.TransactionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -30,7 +29,7 @@ import static org.mockito.Mockito.when;
 class OwnAccountTransferServiceTest {
 
     private AccountRepository accountRepository;
-    private LedgerRepository ledgerRepository;
+    private TransactionRepository transactionRepository;
     private OwnAccountTransferService ownAccountTransferService;
     private Account source;
     private Account destination;
@@ -38,33 +37,20 @@ class OwnAccountTransferServiceTest {
     @BeforeEach
     void setUp() {
         accountRepository = mock(AccountRepository.class);
-        ledgerRepository = mock(LedgerRepository.class);
-        ownAccountTransferService = new OwnAccountTransferService(accountRepository, ledgerRepository);
+        transactionRepository = mock(TransactionRepository.class);
+        ownAccountTransferService = new OwnAccountTransferService(accountRepository, transactionRepository);
 
-        UUID customerId = UUID.randomUUID();
 
-        source = new Account();
-        source.setAccountNumber("799273987130");
-        source.setCustomerId(customerId);
-        source.setType(AccountType.CURRENT);
-        source.setStatus(AccountStatus.ACTIVE);
-        source.setBalance(new BigDecimal("500.00"));
-        source.setCurrency("EGP");
-        source.setAnnualInterestRate(BigDecimal.ZERO);
+        source = new Account("799273987130", null, "CURRENT", new BigDecimal("500.00"), BigDecimal.ZERO, null, null);
+        source.setStatus("ACTIVE");
 
-        destination = new Account();
-        destination.setAccountNumber("799273987138");
-        destination.setCustomerId(customerId);
-        destination.setType(AccountType.SAVINGS);
-        destination.setStatus(AccountStatus.ACTIVE);
-        destination.setBalance(new BigDecimal("2000.00"));
-        destination.setCurrency("EGP");
-        destination.setAnnualInterestRate(new BigDecimal("0.1700"));
+        destination = new Account("799273987138", null, "SAVINGS", new BigDecimal("2000.00"), new BigDecimal("0.1700"), null, null);
+        destination.setStatus("ACTIVE");
 
         when(accountRepository.findByAccountNumber("799273987130")).thenReturn(Optional.of(source));
         when(accountRepository.findByAccountNumber("799273987138")).thenReturn(Optional.of(destination));
         when(accountRepository.save(any(Account.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(ledgerRepository.save(any(LedgerEntry.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(transactionRepository.save(any(Transaction.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     @Test
@@ -76,12 +62,12 @@ class OwnAccountTransferServiceTest {
         assertEquals(0, result.sourceBalanceAfter().compareTo(new BigDecimal("374.50")));
         assertEquals(0, result.destinationBalanceAfter().compareTo(new BigDecimal("2125.50")));
 
-        ArgumentCaptor<LedgerEntry> ledgerCaptor = ArgumentCaptor.forClass(LedgerEntry.class);
-        verify(ledgerRepository, times(2)).save(ledgerCaptor.capture());
+        ArgumentCaptor<Transaction> ledgerCaptor = ArgumentCaptor.forClass(Transaction.class);
+        verify(transactionRepository, times(2)).save(ledgerCaptor.capture());
 
-        List<LedgerEntry> entries = ledgerCaptor.getAllValues();
-        assertEquals(TransactionType.TRANSFER_OUT, entries.get(0).getType());
-        assertEquals(TransactionType.TRANSFER_IN, entries.get(1).getType());
+        List<Transaction> entries = ledgerCaptor.getAllValues();
+        assertEquals("TRANSFER_OUT", entries.get(0).getType());
+        assertEquals("TRANSFER_IN", entries.get(1).getType());
     }
 
     @Test
@@ -91,7 +77,7 @@ class OwnAccountTransferServiceTest {
 
         assertEquals(ErrorCode.SAME_ACCOUNT_TRANSFER, ex.getErrorCode());
         verify(accountRepository, never()).save(any(Account.class));
-        verify(ledgerRepository, never()).save(any(LedgerEntry.class));
+        verify(transactionRepository, never()).save(any(Transaction.class));
     }
 
     @Test
@@ -106,13 +92,14 @@ class OwnAccountTransferServiceTest {
         assertEquals(0, source.getBalance().compareTo(sourceBefore));
         assertEquals(0, destination.getBalance().compareTo(destinationBefore));
         verify(accountRepository, never()).save(any(Account.class));
-        verify(ledgerRepository, never()).save(any(LedgerEntry.class));
+        verify(transactionRepository, never()).save(any(Transaction.class));
     }
 
     @Test
     void transferringFromSavingsBelowMinimumBalance_failsWithMinBalanceViolation() {
-        source.setType(AccountType.SAVINGS);
-        source.setBalance(new BigDecimal("1500.00"));
+        source = new Account("799273987130", null, "SAVINGS", new BigDecimal("1500.00"), new BigDecimal("0.1700"), null, null);
+        source.setStatus("ACTIVE");
+        when(accountRepository.findByAccountNumber("799273987130")).thenReturn(java.util.Optional.of(source));
 
         BankException ex = assertThrows(BankException.class,
                 () -> ownAccountTransferService.transfer(
@@ -124,25 +111,29 @@ class OwnAccountTransferServiceTest {
 
     @Test
     void transferFromFrozenSource_failsWithAccountFrozen() {
-        source.setStatus(AccountStatus.FROZEN);
+        source.setStatus("FROZEN");
 
         BankException ex = assertThrows(BankException.class,
                 () -> ownAccountTransferService.transfer(
                         "799273987130", "799273987138", new BigDecimal("10.00")));
 
         assertEquals(ErrorCode.ACCOUNT_FROZEN, ex.getErrorCode());
-        verify(ledgerRepository, never()).save(any(LedgerEntry.class));
+        verify(transactionRepository, never()).save(any(Transaction.class));
     }
 
     @Test
     void transferBetweenDifferentCustomers_failsAsNotFound() {
-        destination.setCustomerId(UUID.randomUUID());
+        User other = new User("Other", "other@example.com", null, "password", Role.CUSTOMER, java.time.Instant.now());
+        try { java.lang.reflect.Field f = User.class.getDeclaredField("id"); f.setAccessible(true); f.set(other, 2L); } catch (Exception ignored) {}
+        destination = new Account("799273987138", other, "SAVINGS", new BigDecimal("2000.00"), new BigDecimal("0.1700"), null, null);
+        destination.setStatus("ACTIVE");
+        when(accountRepository.findByAccountNumber("799273987138")).thenReturn(java.util.Optional.of(destination));
 
         BankException ex = assertThrows(BankException.class,
                 () -> ownAccountTransferService.transfer(
                         "799273987130", "799273987138", new BigDecimal("10.00")));
 
         assertEquals(ErrorCode.ACCOUNT_NOT_FOUND, ex.getErrorCode());
-        verify(ledgerRepository, never()).save(any(LedgerEntry.class));
+        verify(transactionRepository, never()).save(any(Transaction.class));
     }
 }

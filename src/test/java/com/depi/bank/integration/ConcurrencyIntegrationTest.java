@@ -1,9 +1,9 @@
 package com.depi.bank.integration;
 
-import com.depi.bank.domain.account.Account;
-import com.depi.bank.domain.account.LedgerEntry;
+import com.depi.bank.domain.Account;
+import com.depi.bank.domain.Transaction;
 import com.depi.bank.repository.AccountRepository;
-import com.depi.bank.repository.LedgerRepository;
+import com.depi.bank.repository.TransactionRepository;
 import com.depi.bank.service.AccountOpeningService;
 import com.depi.bank.service.CheckingWithdrawalService;
 import com.depi.bank.service.OwnAccountTransferService;
@@ -42,7 +42,7 @@ class ConcurrencyIntegrationTest {
     private AccountRepository accountRepository;
 
     @Autowired
-    private LedgerRepository ledgerRepository;
+    private TransactionRepository transactionRepository;
 
     @Test
     void tenConcurrentWithdrawals_noRaceAndConsistentLedger() throws Exception {
@@ -84,9 +84,8 @@ class ConcurrencyIntegrationTest {
         Account updated = accountRepository.findByAccountNumber(accountNumber).orElseThrow();
         assertEquals(0, updated.getBalance().compareTo(new BigDecimal("-500.00")));
 
-        long ledgerCount = ledgerRepository.findByAccountIdAndTypeInAndCreatedAtBetween(
-                updated.getId(),
-                java.util.EnumSet.allOf(com.depi.bank.domain.account.TransactionType.class),
+        long ledgerCount = transactionRepository.findByAccountNumberAndCreatedAtBetweenOrderByCreatedAtDesc(
+                accountNumber,
                 java.time.Instant.EPOCH,
                 java.time.Instant.now().plusSeconds(3600)).size();
         assertEquals(threads, ledgerCount);

@@ -1,13 +1,12 @@
 package com.depi.bank.service;
 
 import com.depi.bank.domain.LuhnAccountNumberService;
-import com.depi.bank.domain.account.Account;
-import com.depi.bank.domain.account.AccountType;
+import com.depi.bank.domain.Account;
 import com.depi.bank.exception.BankException;
 import com.depi.bank.exception.ErrorCode;
 import com.depi.bank.exception.ErrorCode;
 import com.depi.bank.repository.AccountRepository;
-import com.depi.bank.repository.LedgerRepository;
+import com.depi.bank.repository.TransactionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -23,27 +22,27 @@ import static org.mockito.Mockito.when;
 class AccountOpeningServiceFixedDepositTest {
 
     private AccountRepository accountRepository;
-    private LedgerRepository ledgerRepository;
+    private TransactionRepository transactionRepository;
     private LuhnAccountNumberService luhnService;
     private AccountOpeningService service;
 
     @BeforeEach
     void setUp() {
         accountRepository = mock(AccountRepository.class);
-        ledgerRepository = mock(LedgerRepository.class);
+        transactionRepository = mock(TransactionRepository.class);
         luhnService = mock(LuhnAccountNumberService.class);
         when(accountRepository.countByCustomerIdAndStatusNot(Mockito.any(), Mockito.any())).thenReturn(0L);
         when(accountRepository.existsByAccountNumber(Mockito.anyString())).thenReturn(false);
         when(luhnService.generateDeterministic(Mockito.anyLong())).thenReturn("799273987130");
         when(accountRepository.save(Mockito.any())).thenAnswer(i -> i.getArgument(0));
-        when(ledgerRepository.save(Mockito.any())).thenAnswer(i -> i.getArgument(0));
-        service = new AccountOpeningService(accountRepository, ledgerRepository, luhnService);
+        when(transactionRepository.save(Mockito.any())).thenAnswer(i -> i.getArgument(0));
+        service = new AccountOpeningService(accountRepository, transactionRepository, luhnService);
     }
 
     @Test
     void openFixedDeposit_12Months() {
         Account a = service.openFixedDepositAccount(UUID.randomUUID(), new BigDecimal("5000.00"), 12);
-        assertEquals(AccountType.FIXED_DEPOSIT, a.getType());
+        assertEquals("FIXED_DEPOSIT", a.getAccountType());
         assertEquals(0, a.getAnnualInterestRate().compareTo(new BigDecimal("0.1700")));
         assertEquals(12, a.getTermMonths());
         assertNotNull(a.getMaturityDate());

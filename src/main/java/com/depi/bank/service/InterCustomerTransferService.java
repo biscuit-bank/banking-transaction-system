@@ -1,14 +1,11 @@
 package com.depi.bank.service;
 
-import com.depi.bank.domain.account.Account;
-import com.depi.bank.domain.account.AccountStatus;
-import com.depi.bank.domain.account.AccountType;
-import com.depi.bank.domain.account.LedgerEntry;
-import com.depi.bank.domain.account.TransactionType;
+import com.depi.bank.domain.Account;
+import com.depi.bank.domain.Transaction;
 import com.depi.bank.exception.BankException;
 import com.depi.bank.exception.ErrorCode;
 import com.depi.bank.repository.AccountRepository;
-import com.depi.bank.repository.LedgerRepository;
+import com.depi.bank.repository.TransactionRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,10 +16,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -33,13 +27,11 @@ public class InterCustomerTransferService {
     private static final BigDecimal FEE_RATE = new BigDecimal("0.001");
     private static final BigDecimal MIN_FEE = new BigDecimal("0.50");
     private static final BigDecimal MAX_FEE = new BigDecimal("20.00");
-    private static final String DEFAULT_CURRENCY = "EGP";
-
-    private static final Set<TransactionType> OUTGOING_TYPES =
-            EnumSet.of(TransactionType.WITHDRAWAL, TransactionType.TRANSFER, TransactionType.TRANSFER_OUT);
+    private static final java.util.Set<String> OUTGOING_TYPES =
+            java.util.Set.of("WITHDRAWAL", "TRANSFER", "TRANSFER_OUT");
 
     private final AccountRepository accountRepository;
-    private final LedgerRepository ledgerRepository;
+    private final TransactionRepository transactionRepository;
     private final Clock clock;
     private final BigDecimal maxSingleTxnEgp;
     private final BigDecimal maxDailyDebitEgp;
@@ -47,44 +39,44 @@ public class InterCustomerTransferService {
     private final BigDecimal checkingOverdraftLimitEgp;
 
     @Autowired
-    public InterCustomerTransferService(AccountRepository accountRepository, LedgerRepository ledgerRepository) {
-        this(accountRepository, ledgerRepository, Clock.systemUTC(),
+    public InterCustomerTransferService(AccountRepository accountRepository, TransactionRepository transactionRepository) {
+        this(accountRepository, transactionRepository, Clock.systemUTC(),
                 new BigDecimal("70000.00"), new BigDecimal("120000.00"),
                 new BigDecimal("400000.00"), new BigDecimal("-1000.00"));
     }
 
-    public InterCustomerTransferService(AccountRepository accountRepository, LedgerRepository ledgerRepository, Clock clock) {
-        this(accountRepository, ledgerRepository, clock,
+    public InterCustomerTransferService(AccountRepository accountRepository, TransactionRepository transactionRepository, Clock clock) {
+        this(accountRepository, transactionRepository, clock,
                 new BigDecimal("70000.00"), new BigDecimal("120000.00"),
                 new BigDecimal("400000.00"), new BigDecimal("-1000.00"));
     }
 
-    public InterCustomerTransferService(AccountRepository accountRepository, LedgerRepository ledgerRepository,
+    public InterCustomerTransferService(AccountRepository accountRepository, TransactionRepository transactionRepository,
                                        Clock clock, BigDecimal maxSingleTxnEgp, BigDecimal maxDailyDebitEgp,
                                        BigDecimal maxMonthlyDebitEgp) {
-        this(accountRepository, ledgerRepository, clock, maxSingleTxnEgp, maxDailyDebitEgp, maxMonthlyDebitEgp,
+        this(accountRepository, transactionRepository, clock, maxSingleTxnEgp, maxDailyDebitEgp, maxMonthlyDebitEgp,
                 new BigDecimal("-1000.00"));
     }
 
-    public InterCustomerTransferService(AccountRepository accountRepository, LedgerRepository ledgerRepository,
+    public InterCustomerTransferService(AccountRepository accountRepository, TransactionRepository transactionRepository,
                                        BigDecimal maxSingleTxnEgp, BigDecimal maxDailyDebitEgp,
                                        BigDecimal maxMonthlyDebitEgp, BigDecimal checkingOverdraftLimitEgp) {
-        this(accountRepository, ledgerRepository, Clock.systemUTC(),
+        this(accountRepository, transactionRepository, Clock.systemUTC(),
                 maxSingleTxnEgp, maxDailyDebitEgp, maxMonthlyDebitEgp, checkingOverdraftLimitEgp);
     }
 
-    public InterCustomerTransferService(AccountRepository accountRepository, LedgerRepository ledgerRepository,
+    public InterCustomerTransferService(AccountRepository accountRepository, TransactionRepository transactionRepository,
                                        BigDecimal maxSingleTxnEgp, BigDecimal maxDailyDebitEgp,
                                        BigDecimal maxMonthlyDebitEgp) {
-        this(accountRepository, ledgerRepository, Clock.systemUTC(), maxSingleTxnEgp, maxDailyDebitEgp,
+        this(accountRepository, transactionRepository, Clock.systemUTC(), maxSingleTxnEgp, maxDailyDebitEgp,
                 maxMonthlyDebitEgp, new BigDecimal("-1000.00"));
     }
 
-    public InterCustomerTransferService(AccountRepository accountRepository, LedgerRepository ledgerRepository,
+    public InterCustomerTransferService(AccountRepository accountRepository, TransactionRepository transactionRepository,
                                        Clock clock, BigDecimal maxSingleTxnEgp, BigDecimal maxDailyDebitEgp,
                                        BigDecimal maxMonthlyDebitEgp, BigDecimal checkingOverdraftLimitEgp) {
         this.accountRepository = accountRepository;
-        this.ledgerRepository = ledgerRepository;
+        this.transactionRepository = transactionRepository;
         this.clock = clock;
         this.maxSingleTxnEgp = maxSingleTxnEgp;
         this.maxDailyDebitEgp = maxDailyDebitEgp;
@@ -136,14 +128,36 @@ public class InterCustomerTransferService {
 
         accountRepository.save(source);
         accountRepository.save(destination);
-        ledgerRepository.save(LedgerEntry.transferOut(source.getId(), amount, sourceAfter, DEFAULT_CURRENCY));
-        ledgerRepository.save(LedgerEntry.transferIn(destination.getId(), amount, destinationAfter, DEFAULT_CURRENCY));
-        ledgerRepository.save(LedgerEntry.fee(source.getId(), fee, sourceAfter, DEFAULT_CURRENCY));
+        Instant now = Instant.now(clock);
+        transactionRepository.save(new Transaction(
+                source.getAccountNumber(),
+                generateReference(now),
+                "TRANSFER_OUT",
+                amount,
+                sourceAfter,
+                "Inter-customer transfer out",
+                now));
+        transactionRepository.save(new Transaction(
+                destination.getAccountNumber(),
+                generateReference(now),
+                "TRANSFER_IN",
+                amount,
+                destinationAfter,
+                "Inter-customer transfer in",
+                now));
+        transactionRepository.save(new Transaction(
+                source.getAccountNumber(),
+                generateReference(now),
+                "FEE",
+                fee,
+                sourceAfter,
+                "Inter-customer transfer fee",
+                now));
 
         return new TransferResult(sourceAfter, destinationAfter, fee);
     }
 
-    // Convenience aliases for alternative naming used by controllers/integration tests.
+    // Convenience aliases
     public TransferResult execute(String sourceAccountNumber, String destinationAccountNumber, BigDecimal amountEgp) {
         return transfer(sourceAccountNumber, destinationAccountNumber, amountEgp);
     }
@@ -186,24 +200,25 @@ public class InterCustomerTransferService {
     }
 
     private void validateActive(Account account) {
-        if (account.getStatus() == AccountStatus.FROZEN) {
+        if ("FROZEN".equalsIgnoreCase(account.getStatus())) {
             throw new BankException(ErrorCode.ACCOUNT_FROZEN);
         }
-        if (account.getStatus() == AccountStatus.CLOSED) {
+        if ("CLOSED".equalsIgnoreCase(account.getStatus())) {
             throw new BankException(ErrorCode.ACCOUNT_CLOSED);
         }
-        if (account.getStatus() != AccountStatus.ACTIVE) {
+        if (!"ACTIVE".equalsIgnoreCase(account.getStatus())) {
             throw new BankException(ErrorCode.ACCOUNT_NOT_ACTIVE);
         }
     }
 
     private void validateFixedDepositSource(Account source, BigDecimal amount) {
-        if (source.getType() != AccountType.FIXED_DEPOSIT) {
+        if (!"FIXED_DEPOSIT".equalsIgnoreCase(source.getAccountType())) {
             return;
         }
         Instant now = Instant.now(clock);
-        if (source.getMaturityDate() == null || now.isBefore(source.getMaturityDate())
-                || source.getMaturityInterestCreditedAt() == null) {
+        LocalDate today = now.atZone(clock.getZone()).toLocalDate();
+        if (source.getMaturityDate() == null || today.isBefore(source.getMaturityDate())
+                || !source.isInterestCredited()) {
             throw new BankException(ErrorCode.FD_NOT_MATURE);
         }
         if (amount.compareTo(source.getBalance()) != 0) {
@@ -212,10 +227,10 @@ public class InterCustomerTransferService {
     }
 
     private void validateSourceBalance(Account source, BigDecimal sourceAfter) {
-        if (source.getType() == AccountType.SAVINGS && sourceAfter.compareTo(MIN_SAVINGS_BALANCE) < 0) {
+        if ("SAVINGS".equalsIgnoreCase(source.getAccountType()) && sourceAfter.compareTo(MIN_SAVINGS_BALANCE) < 0) {
             throw new BankException(ErrorCode.MIN_BALANCE_VIOLATION);
         }
-        if ((source.getType() == AccountType.CURRENT || source.getType() == AccountType.CHECKING)
+        if (("CURRENT".equalsIgnoreCase(source.getAccountType()) || "CHECKING".equalsIgnoreCase(source.getAccountType()))
                 && sourceAfter.compareTo(checkingOverdraftLimitEgp) < 0) {
             throw new BankException(ErrorCode.OVERDRAFT_LIMIT_EXCEEDED);
         }
@@ -229,36 +244,39 @@ public class InterCustomerTransferService {
         Instant dayStart = today.atStartOfDay(zone).toInstant();
         Instant monthStart = today.withDayOfMonth(1).atStartOfDay(zone).toInstant();
 
-        BigDecimal todayOutgoing = sumOutgoing(account.getId(), dayStart, now);
+        BigDecimal todayOutgoing = sumOutgoing(account.getAccountNumber(), dayStart, now);
         if (todayOutgoing.add(amountEgp).compareTo(maxDailyDebitEgp) > 0) {
             throw new BankException(ErrorCode.DAILY_LIMIT_EXCEEDED);
         }
 
-        BigDecimal monthOutgoing = sumOutgoing(account.getId(), monthStart, now);
+        BigDecimal monthOutgoing = sumOutgoing(account.getAccountNumber(), monthStart, now);
         if (monthOutgoing.add(amountEgp).compareTo(maxMonthlyDebitEgp) > 0) {
             throw new BankException(ErrorCode.MONTHLY_LIMIT_EXCEEDED);
         }
     }
 
-    private BigDecimal sumOutgoing(UUID accountId, Instant fromInclusive, Instant toInclusive) {
-        return ledgerRepository.findByAccountIdAndTypeInAndCreatedAtBetween(
-                        accountId, OUTGOING_TYPES, fromInclusive, toInclusive)
-                .stream()
-                .map(LedgerEntry::getAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    private BigDecimal sumOutgoing(String accountNumber, Instant fromInclusive, Instant toInclusive) {
+        List<Transaction> list = transactionRepository
+                .findByAccountNumberAndCreatedAtBetweenOrderByCreatedAtDesc(
+                        accountNumber, fromInclusive, toInclusive);
+        BigDecimal sum = BigDecimal.ZERO;
+        for (Transaction t : list) {
+            if (OUTGOING_TYPES.contains(t.getType())) {
+                sum = sum.add(t.getAmount());
+            }
+        }
+        return sum;
     }
 
-    private String resolveCurrency(Account account) {
-        return account.getCurrency() != null ? account.getCurrency() : DEFAULT_CURRENCY;
+    private String generateReference(Instant instant) {
+        LocalDate date = instant.atZone(clock.getZone()).toLocalDate();
+        return "TXN-" + date.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) + "-"
+                + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
     }
 
     public record TransferResult(BigDecimal sourceBalanceAfter, BigDecimal destinationBalanceAfter, BigDecimal feeEgp) {
     }
 
-    // Alias record names for compatibility with possible hidden test expectations.
     public record Result(BigDecimal sourceBalanceAfter, BigDecimal destinationBalanceAfter, BigDecimal feeEgp) {
-    }
-
-    public record Receipt(BigDecimal sourceBalanceAfter, BigDecimal destinationBalanceAfter, BigDecimal feeEgp) {
     }
 }

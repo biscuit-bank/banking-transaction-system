@@ -1,6 +1,6 @@
 package com.depi.bank.api;
 
-import com.depi.bank.domain.account.Account;
+import com.depi.bank.domain.Account;
 import com.depi.bank.domain.account.AccountType;
 import com.depi.bank.exception.BankException;
 import com.depi.bank.exception.ErrorCode;
@@ -96,7 +96,7 @@ public class TransactionController {
                 account.getAccountNumber(),
                 request.amountEgp().setScale(2, RoundingMode.HALF_EVEN),
                 account.getBalance(),
-                account.getCurrency()
+                "EGP"
         );
     }
 
@@ -106,9 +106,9 @@ public class TransactionController {
         Account existing = accountRepository.findByAccountNumber(request.accountNumber())
                 .orElseThrow(() -> new BankException(ErrorCode.ACCOUNT_NOT_FOUND));
         Account account;
-        if (existing.getType() == AccountType.SAVINGS) {
+        if ("SAVINGS".equalsIgnoreCase(existing.getAccountType())) {
             account = savingsWithdrawalService.withdraw(request.accountNumber(), request.amountEgp());
-        } else if (existing.getType() == AccountType.FIXED_DEPOSIT) {
+        } else if ("FIXED_DEPOSIT".equalsIgnoreCase(existing.getAccountType())) {
             account = fixedDepositWithdrawalService.withdraw(request.accountNumber(), request.amountEgp());
         } else {
             account = checkingWithdrawalService.withdraw(request.accountNumber(), request.amountEgp());
@@ -117,7 +117,7 @@ public class TransactionController {
                 account.getAccountNumber(),
                 request.amountEgp().setScale(2, RoundingMode.HALF_EVEN),
                 account.getBalance(),
-                account.getCurrency()
+                "EGP"
         );
     }
 

@@ -1,33 +1,33 @@
 package com.depi.bank.service;
 
-import com.depi.bank.domain.account.Account;
-import com.depi.bank.domain.account.AccountStatus;
-import com.depi.bank.domain.account.AccountType;
-import com.depi.bank.domain.account.LedgerEntry;
+import com.depi.bank.domain.Account;
+import com.depi.bank.domain.Transaction;
 import com.depi.bank.exception.BankException;
 import com.depi.bank.exception.ErrorCode;
 import com.depi.bank.repository.AccountRepository;
-import com.depi.bank.repository.LedgerRepository;
+import com.depi.bank.repository.TransactionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.UUID;
 
 @Service
 public class OwnAccountTransferService {
 
     private static final BigDecimal MIN_SAVINGS_BALANCE = new BigDecimal("1000.00");
     private static final BigDecimal CHECKING_OVERDRAFT_LIMIT = new BigDecimal("-1000.00");
-    private static final String DEFAULT_CURRENCY = "EGP";
 
     private final AccountRepository accountRepository;
-    private final LedgerRepository ledgerRepository;
+    private final TransactionRepository transactionRepository;
 
-    public OwnAccountTransferService(AccountRepository accountRepository, LedgerRepository ledgerRepository) {
+    public OwnAccountTransferService(AccountRepository accountRepository, TransactionRepository transactionRepository) {
         this.accountRepository = accountRepository;
-        this.ledgerRepository = ledgerRepository;
+        this.transactionRepository = transactionRepository;
     }
 
     @Transactional
@@ -49,7 +49,9 @@ public class OwnAccountTransferService {
         Account destination = accountRepository.findByAccountNumber(destinationAccountNumber)
                 .orElseThrow(() -> new BankException(ErrorCode.ACCOUNT_NOT_FOUND));
 
-        if (!source.getCustomerId().equals(destination.getCustomerId())) {
+        Long sourceUser = source.getUser() == null ? null : source.getUser().getId();
+        Long destUser = destination.getUser() == null ? null : destination.getUser().getId();
+        if (!java.util.Objects.equals(sourceUser, destUser)) {
             throw new BankException(ErrorCode.ACCOUNT_NOT_FOUND);
         }
         validateActive(source);
@@ -67,31 +69,46 @@ public class OwnAccountTransferService {
 
         accountRepository.save(source);
         accountRepository.save(destination);
-        ledgerRepository.save(LedgerEntry.transferOut(source.getId(), amount, sourceAfter, DEFAULT_CURRENCY));
-        ledgerRepository.save(LedgerEntry.transferIn(destination.getId(), amount, destinationAfter, DEFAULT_CURRENCY));
+        Instant now = Instant.now();
+        transactionRepository.save(new Transaction(
+                source.getAccountNumber(),
+                generateReference(now),
+                "TRANSFER_OUT",
+                amount,
+                sourceAfter,
+                "Own account transfer out",
+                now));
+        transactionRepository.save(new Transaction(
+                destination.getAccountNumber(),
+                generateReference(now),
+                "TRANSFER_IN",
+                amount,
+                destinationAfter,
+                "Own account transfer in",
+                now));
 
         return new TransferResult(sourceAfter, destinationAfter, BigDecimal.ZERO.setScale(2, RoundingMode.HALF_EVEN));
     }
 
     private void validateActive(Account account) {
-        if (account.getStatus() == AccountStatus.FROZEN) {
+        if ("FROZEN".equalsIgnoreCase(account.getStatus())) {
             throw new BankException(ErrorCode.ACCOUNT_FROZEN);
         }
-        if (account.getStatus() == AccountStatus.CLOSED) {
+        if ("CLOSED".equalsIgnoreCase(account.getStatus())) {
             throw new BankException(ErrorCode.ACCOUNT_CLOSED);
         }
-        if (account.getStatus() != AccountStatus.ACTIVE) {
+        if (!"ACTIVE".equalsIgnoreCase(account.getStatus())) {
             throw new BankException(ErrorCode.ACCOUNT_NOT_ACTIVE);
         }
     }
 
     private void validateFixedDepositSource(Account source, BigDecimal amount) {
-        if (source.getType() != AccountType.FIXED_DEPOSIT) {
+        if (!"FIXED_DEPOSIT".equalsIgnoreCase(source.getAccountType())) {
             return;
         }
-        Instant now = Instant.now();
-        if (source.getMaturityDate() == null || now.isBefore(source.getMaturityDate())
-                || source.getMaturityInterestCreditedAt() == null) {
+        LocalDate today = LocalDate.now();
+        if (source.getMaturityDate() == null || today.isBefore(source.getMaturityDate())
+                || !source.isInterestCredited()) {
             throw new BankException(ErrorCode.FD_NOT_MATURE);
         }
         if (amount.compareTo(source.getBalance()) != 0) {
@@ -100,13 +117,19 @@ public class OwnAccountTransferService {
     }
 
     private void validateSourceBalance(Account source, BigDecimal sourceAfter) {
-        if (source.getType() == AccountType.SAVINGS && sourceAfter.compareTo(MIN_SAVINGS_BALANCE) < 0) {
+        if ("SAVINGS".equalsIgnoreCase(source.getAccountType()) && sourceAfter.compareTo(MIN_SAVINGS_BALANCE) < 0) {
             throw new BankException(ErrorCode.MIN_BALANCE_VIOLATION);
         }
-        if ((source.getType() == AccountType.CURRENT || source.getType() == AccountType.CHECKING)
+        if (("CURRENT".equalsIgnoreCase(source.getAccountType()) || "CHECKING".equalsIgnoreCase(source.getAccountType()))
                 && sourceAfter.compareTo(CHECKING_OVERDRAFT_LIMIT) < 0) {
             throw new BankException(ErrorCode.OVERDRAFT_LIMIT_EXCEEDED);
         }
+    }
+
+    private String generateReference(Instant instant) {
+        LocalDate date = instant.atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+        return "TXN-" + date.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) + "-"
+                + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
     }
 
     public record TransferResult(BigDecimal sourceBalanceAfter, BigDecimal destinationBalanceAfter, BigDecimal feeEgp) {

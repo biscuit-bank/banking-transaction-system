@@ -1,8 +1,8 @@
 package com.depi.bank.service;
 
-import com.depi.bank.domain.account.Account;
-import com.depi.bank.domain.account.AccountStatus;
-import com.depi.bank.domain.account.AccountType;
+import com.depi.bank.domain.Account;
+import com.depi.bank.domain.Role;
+import com.depi.bank.domain.User;
 import com.depi.bank.exception.BankException;
 import com.depi.bank.exception.ErrorCode;
 import com.depi.bank.repository.AccountRepository;
@@ -43,20 +43,20 @@ class AccountClosureServiceTest {
 
     @Test
     void closesActiveAccountWithZeroBalancePermanently() {
-        Account account = account(AccountStatus.ACTIVE, "0.00");
+        Account account = account("ACTIVE", "0.00");
         when(accountRepository.findByAccountNumber(ACCOUNT_NUMBER)).thenReturn(Optional.of(account));
 
         Account closed = service.closeAccount(ACCOUNT_NUMBER);
 
         assertSame(account, closed);
-        assertEquals(AccountStatus.CLOSED, closed.getStatus());
+        assertEquals("CLOSED", closed.getStatus());
         assertEquals(0, closed.getBalance().compareTo(new BigDecimal("0.00")));
         verify(accountRepository).save(account);
     }
 
     @Test
     void closingAnAlreadyClosedAccountIsRejected() {
-        Account account = account(AccountStatus.CLOSED, "0.00");
+        Account account = account("CLOSED", "0.00");
         when(accountRepository.findByAccountNumber(ACCOUNT_NUMBER)).thenReturn(Optional.of(account));
 
         BankException ex = assertThrowsBankException(() -> service.closeAccount(ACCOUNT_NUMBER));
@@ -68,40 +68,40 @@ class AccountClosureServiceTest {
 
     @Test
     void closingActiveAccountWithPositiveBalanceFailsWithNonZeroBalanceOnClose() {
-        Account account = account(AccountStatus.ACTIVE, "250.00");
+        Account account = account("ACTIVE", "250.00");
         when(accountRepository.findByAccountNumber(ACCOUNT_NUMBER)).thenReturn(Optional.of(account));
 
         BankException ex = assertThrowsBankException(() -> service.closeAccount(ACCOUNT_NUMBER));
 
-        assertEquals(ErrorCode.NON_ZERO_BALANCE_ON_CLOSE, ex.getErrorCode());
+        assertEquals(ErrorCode.NON_ZERO_BALANCE, ex.getErrorCode());
         assertEquals(422, ex.getErrorCode().getHttpStatus().value());
-        assertEquals(AccountStatus.ACTIVE, account.getStatus());
+        assertEquals("ACTIVE", account.getStatus());
         verify(accountRepository, never()).save(any(Account.class));
     }
 
     @Test
     void closingActiveAccountWithNegativeBalanceFailsWithNonZeroBalanceOnClose() {
-        Account account = account(AccountStatus.ACTIVE, "-100.00");
+        Account account = account("ACTIVE", "-100.00");
         when(accountRepository.findByAccountNumber(ACCOUNT_NUMBER)).thenReturn(Optional.of(account));
 
         BankException ex = assertThrowsBankException(() -> service.closeAccount(ACCOUNT_NUMBER));
 
-        assertEquals(ErrorCode.NON_ZERO_BALANCE_ON_CLOSE, ex.getErrorCode());
+        assertEquals(ErrorCode.NON_ZERO_BALANCE, ex.getErrorCode());
         assertEquals(422, ex.getErrorCode().getHttpStatus().value());
-        assertEquals(AccountStatus.ACTIVE, account.getStatus());
+        assertEquals("ACTIVE", account.getStatus());
         verify(accountRepository, never()).save(any(Account.class));
     }
 
     @Test
     void closingFrozenAccountFailsWithAccountFrozenEvenAtZeroBalance() {
-        Account account = account(AccountStatus.FROZEN, "0.00");
+        Account account = account("FROZEN", "0.00");
         when(accountRepository.findByAccountNumber(ACCOUNT_NUMBER)).thenReturn(Optional.of(account));
 
         BankException ex = assertThrowsBankException(() -> service.closeAccount(ACCOUNT_NUMBER));
 
         assertEquals(ErrorCode.ACCOUNT_FROZEN, ex.getErrorCode());
-        assertEquals(422, ex.getErrorCode().getHttpStatus().value());
-        assertEquals(AccountStatus.FROZEN, account.getStatus());
+        assertEquals(423, ex.getErrorCode().getHttpStatus().value());
+        assertEquals("FROZEN", account.getStatus());
         verify(accountRepository, never()).save(any(Account.class));
     }
 
@@ -116,45 +116,48 @@ class AccountClosureServiceTest {
 
     @Test
     void crossCustomerClosureReturnsUniformNotFound() {
-        Account account = account(AccountStatus.ACTIVE, "0.00");
-        UUID owner = UUID.randomUUID();
-        account.setCustomerId(owner);
+        Account account = accountWithUser("ACTIVE", "0.00", 1L);
         when(accountRepository.findByAccountNumber(ACCOUNT_NUMBER)).thenReturn(Optional.of(account));
 
         BankException ex = assertThrowsBankException(
-                () -> service.closeAccount(ACCOUNT_NUMBER, UUID.randomUUID()));
+                () -> service.closeAccount(ACCOUNT_NUMBER, 2L));
 
         assertEquals(ErrorCode.ACCOUNT_NOT_FOUND, ex.getErrorCode());
-        assertEquals(AccountStatus.ACTIVE, account.getStatus());
+        assertEquals("ACTIVE", account.getStatus());
         verify(accountRepository, never()).save(any(Account.class));
     }
 
     @Test
     void ownerCanCloseOwnZeroBalanceAccountAndClosureIsAudited() {
-        Account account = account(AccountStatus.ACTIVE, "0.00");
-        UUID owner = UUID.randomUUID();
-        account.setCustomerId(owner);
+        Account account = accountWithUser("ACTIVE", "0.00", 1L);
         when(accountRepository.findByAccountNumber(ACCOUNT_NUMBER)).thenReturn(Optional.of(account));
 
         Account closed = service.closeAccount(
-                ACCOUNT_NUMBER, owner, "owner@example.com", "192.168.1.10");
+                ACCOUNT_NUMBER, 1L, "owner@example.com", "192.168.1.10");
 
-        assertEquals(AccountStatus.CLOSED, closed.getStatus());
+        assertEquals("CLOSED", closed.getStatus());
         verify(auditLogService).logSuccess(
                 isNull(), eq("owner@example.com"), eq("ACCOUNT_CLOSE"),
                 anyString(), anyString(), eq("192.168.1.10"));
     }
 
-    private Account account(AccountStatus status, String balance) {
-        Account account = new Account();
-        account.setAccountNumber(ACCOUNT_NUMBER);
-        account.setCustomerId(UUID.randomUUID());
-        account.setType(AccountType.SAVINGS);
+    private Account account(String status, String balance) {
+        return accountWithUser(status, balance, null);
+    }
+
+    private Account accountWithUser(String status, String balance, Long userId) {
+        User user = null;
+        if (userId != null) {
+            user = new User("Owner", "owner@example.com", null, "password", Role.CUSTOMER, java.time.Instant.now());
+            try {
+                java.lang.reflect.Field f = User.class.getDeclaredField("id");
+                f.setAccessible(true);
+                f.set(user, userId);
+            } catch (Exception ignored) {
+            }
+        }
+        Account account = new Account(ACCOUNT_NUMBER, user, "SAVINGS", new BigDecimal(balance), new BigDecimal("0.1700"), null, null);
         account.setStatus(status);
-        account.setBalance(new BigDecimal(balance));
-        account.setCurrency("EGP");
-        account.setAnnualInterestRate(new BigDecimal("0.1700"));
-        account.setCreatedAt(Instant.parse("2026-01-01T00:00:00Z"));
         return account;
     }
 

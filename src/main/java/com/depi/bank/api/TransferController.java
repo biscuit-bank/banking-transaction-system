@@ -2,7 +2,7 @@ package com.depi.bank.api;
 
 import com.depi.bank.domain.IdempotencyKey;
 import com.depi.bank.domain.LuhnAccountNumberService;
-import com.depi.bank.domain.account.Account;
+import com.depi.bank.domain.Account;
 import com.depi.bank.exception.BankException;
 import com.depi.bank.exception.ErrorCode;
 import com.depi.bank.repository.AccountRepository;
@@ -100,7 +100,9 @@ public class TransferController {
 
         BigDecimal amount = request.amountEgp().setScale(2, RoundingMode.HALF_EVEN);
         BigDecimal fee;
-        if (source.getCustomerId().equals(destination.getCustomerId())) {
+        Long srcUser = source.getUser() == null ? null : source.getUser().getId();
+        Long dstUser = destination.getUser() == null ? null : destination.getUser().getId();
+        if (java.util.Objects.equals(srcUser, dstUser)) {
             fee = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_EVEN);
         } else {
             fee = interCustomerTransferService.calculateFee(amount);
@@ -146,7 +148,9 @@ public class TransferController {
                 .orElseThrow(() -> new BankException(ErrorCode.ACCOUNT_NOT_FOUND));
 
         OwnAccountTransferService.TransferResult result;
-        if (source.getCustomerId().equals(destination.getCustomerId())) {
+        Long srcUser = source.getUser() == null ? null : source.getUser().getId();
+        Long dstUser = destination.getUser() == null ? null : destination.getUser().getId();
+        if (java.util.Objects.equals(srcUser, dstUser)) {
             result = ownAccountTransferService.transfer(
                     request.sourceAccountNumber(),
                     request.destinationAccountNumber(),
@@ -174,7 +178,7 @@ public class TransferController {
             IdempotencyKey stored = new IdempotencyKey();
             stored.setKey(idempotencyKey);
             // customerId derived from source account owner
-            stored.setCustomerId(source.getCustomerId());
+            stored.setCustomerId(srcUser);
             stored.setSourceAccountNumber(request.sourceAccountNumber());
             stored.setDestinationAccountNumber(request.destinationAccountNumber());
             stored.setAmountEgp(request.amountEgp().setScale(2, RoundingMode.HALF_EVEN));

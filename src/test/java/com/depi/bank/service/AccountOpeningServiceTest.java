@@ -1,14 +1,12 @@
 package com.depi.bank.service;
 
 import com.depi.bank.domain.LuhnAccountNumberService;
-import com.depi.bank.domain.account.Account;
-import com.depi.bank.domain.account.AccountStatus;
-import com.depi.bank.domain.account.AccountType;
-import com.depi.bank.domain.account.LedgerEntry;
+import com.depi.bank.domain.Account;
+import com.depi.bank.domain.Transaction;
 import com.depi.bank.exception.BankException;
 import com.depi.bank.exception.ErrorCode;
 import com.depi.bank.repository.AccountRepository;
-import com.depi.bank.repository.LedgerRepository;
+import com.depi.bank.repository.TransactionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -31,46 +29,46 @@ import static org.mockito.Mockito.when;
 class AccountOpeningServiceTest {
 
     private AccountRepository accountRepository;
-    private LedgerRepository ledgerRepository;
+    private TransactionRepository transactionRepository;
     private LuhnAccountNumberService luhnService;
     private AccountOpeningService service;
 
     @BeforeEach
     void setUp() {
         accountRepository = mock(AccountRepository.class);
-        ledgerRepository = mock(LedgerRepository.class);
+        transactionRepository = mock(TransactionRepository.class);
         luhnService = mock(LuhnAccountNumberService.class);
 
         when(accountRepository.countByCustomerIdAndStatusNot(any(), any())).thenReturn(0L);
         when(accountRepository.existsByAccountNumber(anyString())).thenReturn(false);
         when(luhnService.generateDeterministic(anyLong())).thenReturn("799273987130");
         when(accountRepository.save(any(Account.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(ledgerRepository.save(any(LedgerEntry.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(transactionRepository.save(any(Transaction.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        service = new AccountOpeningService(accountRepository, ledgerRepository, luhnService);
+        service = new AccountOpeningService(accountRepository, transactionRepository, luhnService);
     }
 
     @Test
-    void openCheckingAccount_withZeroBalance_createsActiveAccountWithoutLedgerEntry() {
+    void openCheckingAccount_withZeroBalance_createsActiveAccountWithoutTransaction() {
         Account account = service.openCheckingAccount(UUID.randomUUID(), BigDecimal.ZERO.setScale(2));
 
-        assertEquals(AccountType.CURRENT, account.getType());
-        assertEquals(AccountStatus.ACTIVE, account.getStatus());
+        assertEquals("CURRENT", account.getAccountType());
+        assertEquals("ACTIVE", account.getStatus());
         assertEquals(0, account.getBalance().compareTo(BigDecimal.ZERO));
         assertEquals(0, account.getAnnualInterestRate().compareTo(BigDecimal.ZERO));
         assertEquals("799273987130", account.getAccountNumber());
-        verify(ledgerRepository, never()).save(any(LedgerEntry.class));
+        verify(transactionRepository, never()).save(any(Transaction.class));
     }
 
     @Test
-    void openCheckingAccount_withPositiveBalance_recordsInitialDepositLedgerEntry() {
+    void openCheckingAccount_withPositiveBalance_recordsInitialDepositTransaction() {
         Account account = service.openCheckingAccount(UUID.randomUUID(), new BigDecimal("250.00"));
 
         assertEquals(new BigDecimal("250.00"), account.getBalance());
-        assertEquals(AccountType.CURRENT, account.getType());
+        assertEquals("CURRENT", account.getAccountType());
 
-        ArgumentCaptor<LedgerEntry> captor = ArgumentCaptor.forClass(LedgerEntry.class);
-        verify(ledgerRepository).save(captor.capture());
+        ArgumentCaptor<Transaction> captor = ArgumentCaptor.forClass(Transaction.class);
+        verify(transactionRepository).save(captor.capture());
         assertEquals(new BigDecimal("250.00"), captor.getValue().getAmount());
     }
 
@@ -107,14 +105,14 @@ class AccountOpeningServiceTest {
     }
 
     @Test
-    void openSavingsAccount_atMinimumDeposit_succeedsWithInterestRateAndLedgerEntry() {
+    void openSavingsAccount_atMinimumDeposit_succeedsWithInterestRateAndTransaction() {
         Account account = service.openSavingsAccount(UUID.randomUUID(), new BigDecimal("1000.00"));
 
-        assertEquals(AccountType.SAVINGS, account.getType());
-        assertEquals(AccountStatus.ACTIVE, account.getStatus());
+        assertEquals("SAVINGS", account.getAccountType());
+        assertEquals("ACTIVE", account.getStatus());
         assertEquals(0, account.getBalance().compareTo(new BigDecimal("1000.00")));
         assertEquals(0, account.getAnnualInterestRate().compareTo(new BigDecimal("0.1700")));
-        verify(ledgerRepository).save(any(LedgerEntry.class));
+        verify(transactionRepository).save(any(Transaction.class));
     }
 
     @Test
@@ -142,7 +140,7 @@ class AccountOpeningServiceTest {
     void generatedAccountNumberIsAlwaysTwelveDigitsAndLuhnValid() {
         LuhnAccountNumberService realLuhn = new LuhnAccountNumberService();
         AccountOpeningService realNumberService =
-                new AccountOpeningService(accountRepository, ledgerRepository, realLuhn);
+                new AccountOpeningService(accountRepository, transactionRepository, realLuhn);
 
         for (int i = 0; i < 100; i++) {
             Account account = realNumberService.openCheckingAccount(

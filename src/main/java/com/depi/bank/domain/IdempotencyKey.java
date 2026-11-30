@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
+// customerId now Long
 
 @Entity
 @Table(name = "idempotency_keys")
@@ -17,7 +18,7 @@ public class IdempotencyKey {
     private String key;
 
     @Column(nullable = false)
-    private UUID customerId;
+    private Long customerId;
 
     @Column(nullable = false, length = 12)
     private String sourceAccountNumber;
@@ -49,8 +50,8 @@ public class IdempotencyKey {
     public UUID getId() { return id; }
     public String getKey() { return key; }
     public void setKey(String key) { this.key = key; }
-    public UUID getCustomerId() { return customerId; }
-    public void setCustomerId(UUID customerId) { this.customerId = customerId; }
+    public Long getCustomerId() { return customerId; }
+    public void setCustomerId(Long customerId) { this.customerId = customerId; }
     public String getSourceAccountNumber() { return sourceAccountNumber; }
     public void setSourceAccountNumber(String sourceAccountNumber) { this.sourceAccountNumber = sourceAccountNumber; }
     public String getDestinationAccountNumber() { return destinationAccountNumber; }
