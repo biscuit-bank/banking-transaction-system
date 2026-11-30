@@ -94,15 +94,46 @@ public class SecurityConfig {
     }
 
     /**
-     * Stateful Web UI Security Filter Chain - Enforces CSRF, Session Fixation Migration & 15m Idle Timeout.
+     * Static HTML Portal Filter Chain - Serves the 5 static UI pages under src/main/resources/static/
+     * with Tailwind CDN & Google Fonts allowed in CSP without weakening strict CSP on API/server routes.
      */
     @Bean
     @Order(2)
+    public SecurityFilterChain staticPortalSecurityFilterChain(HttpSecurity http) throws Exception {
+        http
+                .securityMatcher("/", "/index.html", "/customer.html", "/admin.html", "/403.html", "/404.html", "/favicon.ico")
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/customer.html",
+                                "/admin.html", "/403.html", "/404.html", "/favicon.ico").permitAll()
+                        .anyRequest().denyAll()
+                )
+                .headers(headers -> headers
+                        .contentTypeOptions(Customizer.withDefaults())
+                        .frameOptions(frame -> frame.deny())
+                        .cacheControl(Customizer.withDefaults())
+                        .contentSecurityPolicy(csp -> csp.policyDirectives(
+                                "default-src 'self'; " +
+                                "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; " +
+                                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+                                "font-src 'self' https://fonts.gstatic.com; " +
+                                "img-src 'self' data:; " +
+                                "frame-ancestors 'none'; form-action 'self'"
+                        ))
+                        .referrerPolicy(ref -> ref.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                );
+        return http.build();
+    }
+
+    /**
+     * Stateful Web UI Security Filter Chain - Enforces CSRF, Session Fixation Migration & 15m Idle Timeout.
+     */
+    @Bean
+    @Order(3)
     public SecurityFilterChain webSecurityFilterChain(HttpSecurity http) throws Exception {
         http
                 .addFilterBefore(rateLimitingFilter, UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/css/**", "/js/**", "/images/**", "/login", "/register").permitAll()
+                        .requestMatchers("/css/**", "/js/**", "/images/**", "/login", "/register", "/error").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").hasRole("ADMIN")
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .requestMatchers("/dashboard/**", "/accounts/**", "/transactions/**",

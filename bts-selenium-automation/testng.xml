@@ -1,0 +1,30 @@
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+<suite name="BTS Banking Portal - Selenium 4 Automation Suite" verbose="1">
+    <listeners>
+        <listener class-name="com.depi.bank.ui.base.TestScreenshotListener"/>
+    </listeners>
+
+    <test name="1. Authentication &amp; Lockout UI Tests">
+        <classes>
+            <class name="com.depi.bank.ui.tests.AuthUiTest"/>
+        </classes>
+    </test>
+
+    <test name="2. Customer Portal E2E Flows">
+        <classes>
+            <class name="com.depi.bank.ui.tests.CustomerFlowsUiTest"/>
+        </classes>
+    </test>
+
+    <test name="3. Admin Console &amp; Enforcement Flows">
+        <classes>
+            <class name="com.depi.bank.ui.tests.AdminFlowsUiTest"/>
+        </classes>
+    </test>
+
+    <test name="4. Security Error Pages, Responsiveness &amp; Accessibility">
+        <classes>
+            <class name="com.depi.bank.ui.tests.SecurityAndResponsiveUiTest"/>
+        </classes>
+    </test>
+</suite>
