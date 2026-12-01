@@ -3,16 +3,18 @@ package com.depi.bank.service;
 import com.depi.bank.domain.LuhnAccountNumberService;
 import com.depi.bank.domain.Account;
 import com.depi.bank.domain.Transaction;
+import com.depi.bank.domain.User;
 import com.depi.bank.exception.BankException;
 import com.depi.bank.exception.ErrorCode;
 import com.depi.bank.repository.AccountRepository;
 import com.depi.bank.repository.TransactionRepository;
+import com.depi.bank.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
-import java.util.UUID;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -28,9 +30,12 @@ import static org.mockito.Mockito.when;
 
 class AccountOpeningServiceTest {
 
+    private static final Long CUSTOMER_ID = 1L;
+
     private AccountRepository accountRepository;
     private TransactionRepository transactionRepository;
     private LuhnAccountNumberService luhnService;
+    private UserRepository userRepository;
     private AccountOpeningService service;
 
     @BeforeEach
@@ -38,21 +43,26 @@ class AccountOpeningServiceTest {
         accountRepository = mock(AccountRepository.class);
         transactionRepository = mock(TransactionRepository.class);
         luhnService = mock(LuhnAccountNumberService.class);
+        userRepository = mock(UserRepository.class);
 
-        when(accountRepository.countByCustomerIdAndStatusNot(any(), any())).thenReturn(0L);
+        User customer = mock(User.class);
+        when(customer.getId()).thenReturn(CUSTOMER_ID);
+        when(userRepository.findById(anyLong())).thenReturn(Optional.of(customer));
+
+        when(accountRepository.countByUser_IdAndStatusNot(anyLong(), anyString())).thenReturn(0L);
         when(accountRepository.existsByAccountNumber(anyString())).thenReturn(false);
         when(luhnService.generateDeterministic(anyLong())).thenReturn("799273987130");
         when(accountRepository.save(any(Account.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(transactionRepository.save(any(Transaction.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        service = new AccountOpeningService(accountRepository, transactionRepository, luhnService);
+        service = new AccountOpeningService(accountRepository, transactionRepository, luhnService, userRepository);
     }
 
     @Test
     void openCheckingAccount_withZeroBalance_createsActiveAccountWithoutTransaction() {
-        Account account = service.openCheckingAccount(UUID.randomUUID(), BigDecimal.ZERO.setScale(2));
+        Account account = service.openCheckingAccount(CUSTOMER_ID, BigDecimal.ZERO.setScale(2));
 
-        assertEquals("CURRENT", account.getAccountType());
+        assertEquals("CHECKING", account.getAccountType());
         assertEquals("ACTIVE", account.getStatus());
         assertEquals(0, account.getBalance().compareTo(BigDecimal.ZERO));
         assertEquals(0, account.getAnnualInterestRate().compareTo(BigDecimal.ZERO));
@@ -62,10 +72,10 @@ class AccountOpeningServiceTest {
 
     @Test
     void openCheckingAccount_withPositiveBalance_recordsInitialDepositTransaction() {
-        Account account = service.openCheckingAccount(UUID.randomUUID(), new BigDecimal("250.00"));
+        Account account = service.openCheckingAccount(CUSTOMER_ID, new BigDecimal("250.00"));
 
         assertEquals(new BigDecimal("250.00"), account.getBalance());
-        assertEquals("CURRENT", account.getAccountType());
+        assertEquals("CHECKING", account.getAccountType());
 
         ArgumentCaptor<Transaction> captor = ArgumentCaptor.forClass(Transaction.class);
         verify(transactionRepository).save(captor.capture());
@@ -74,7 +84,7 @@ class AccountOpeningServiceTest {
 
     @Test
     void openCheckingAccount_atMaximumOpeningDeposit_succeeds() {
-        Account account = service.openCheckingAccount(UUID.randomUUID(), new BigDecimal("100000.00"));
+        Account account = service.openCheckingAccount(CUSTOMER_ID, new BigDecimal("100000.00"));
 
         assertEquals(0, account.getBalance().compareTo(new BigDecimal("100000.00")));
     }
@@ -82,7 +92,7 @@ class AccountOpeningServiceTest {
     @Test
     void openCheckingAccount_overMaximumOpeningDeposit_fails() {
         BankException ex = assertThrows(BankException.class,
-                () -> service.openCheckingAccount(UUID.randomUUID(), new BigDecimal("100000.01")));
+                () -> service.openCheckingAccount(CUSTOMER_ID, new BigDecimal("100000.01")));
 
         assertEquals(ErrorCode.INVALID_OPENING_AMOUNT, ex.getErrorCode());
         verify(accountRepository, never()).save(any(Account.class));
@@ -91,7 +101,7 @@ class AccountOpeningServiceTest {
     @Test
     void openCheckingAccount_withNegativeBalance_fails() {
         BankException ex = assertThrows(BankException.class,
-                () -> service.openCheckingAccount(UUID.randomUUID(), new BigDecimal("-1.00")));
+                () -> service.openCheckingAccount(CUSTOMER_ID, new BigDecimal("-1.00")));
 
         assertEquals(ErrorCode.INVALID_OPENING_AMOUNT, ex.getErrorCode());
     }
@@ -99,14 +109,14 @@ class AccountOpeningServiceTest {
     @Test
     void openCheckingAccount_withMoreThanTwoDecimalPlaces_fails() {
         BankException ex = assertThrows(BankException.class,
-                () -> service.openCheckingAccount(UUID.randomUUID(), new BigDecimal("10.005")));
+                () -> service.openCheckingAccount(CUSTOMER_ID, new BigDecimal("10.005")));
 
         assertEquals(ErrorCode.INVALID_AMOUNT, ex.getErrorCode());
     }
 
     @Test
     void openSavingsAccount_atMinimumDeposit_succeedsWithInterestRateAndTransaction() {
-        Account account = service.openSavingsAccount(UUID.randomUUID(), new BigDecimal("1000.00"));
+        Account account = service.openSavingsAccount(CUSTOMER_ID, new BigDecimal("1000.00"));
 
         assertEquals("SAVINGS", account.getAccountType());
         assertEquals("ACTIVE", account.getStatus());
@@ -118,7 +128,7 @@ class AccountOpeningServiceTest {
     @Test
     void openSavingsAccount_belowMinimumDeposit_fails() {
         BankException ex = assertThrows(BankException.class,
-                () -> service.openSavingsAccount(UUID.randomUUID(), new BigDecimal("999.99")));
+                () -> service.openSavingsAccount(CUSTOMER_ID, new BigDecimal("999.99")));
 
         assertEquals(ErrorCode.MIN_BALANCE_VIOLATION, ex.getErrorCode());
         assertEquals(422, ex.getErrorCode().getHttpStatus().value());
@@ -127,10 +137,10 @@ class AccountOpeningServiceTest {
 
     @Test
     void openAccount_whenCustomerAlreadyHasFiveNonClosedAccounts_fails() {
-        when(accountRepository.countByCustomerIdAndStatusNot(any(), any())).thenReturn(5L);
+        when(accountRepository.countByUser_IdAndStatusNot(anyLong(), anyString())).thenReturn(5L);
 
         BankException ex = assertThrows(BankException.class,
-                () -> service.openSavingsAccount(UUID.randomUUID(), new BigDecimal("1000.00")));
+                () -> service.openSavingsAccount(CUSTOMER_ID, new BigDecimal("1000.00")));
 
         assertEquals(ErrorCode.MAX_ACCOUNTS_EXCEEDED, ex.getErrorCode());
         verify(accountRepository, never()).save(any(Account.class));
@@ -140,11 +150,11 @@ class AccountOpeningServiceTest {
     void generatedAccountNumberIsAlwaysTwelveDigitsAndLuhnValid() {
         LuhnAccountNumberService realLuhn = new LuhnAccountNumberService();
         AccountOpeningService realNumberService =
-                new AccountOpeningService(accountRepository, transactionRepository, realLuhn);
+                new AccountOpeningService(accountRepository, transactionRepository, realLuhn, userRepository);
 
         for (int i = 0; i < 100; i++) {
             Account account = realNumberService.openCheckingAccount(
-                    UUID.randomUUID(), BigDecimal.ZERO.setScale(2));
+                    CUSTOMER_ID, BigDecimal.ZERO.setScale(2));
             assertNotNull(account.getAccountNumber());
             assertEquals(12, account.getAccountNumber().length());
             assertTrue(realLuhn.isValid(account.getAccountNumber()));

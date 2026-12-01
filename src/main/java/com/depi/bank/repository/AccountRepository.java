@@ -19,15 +19,6 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
 
     List<Account> findByUser(User user);
 
-    // Backwards-compatible aliases (default implementations for legacy callers/tests).
-    default long countByCustomerIdAndStatusNot(Object customerId, Object status) {
-        return findAll().stream()
-                .filter(a -> a.getUser() != null && customerId != null
-                        && customerId.toString().equals(String.valueOf(a.getUser().getId())))
-                .filter(a -> status == null || !status.toString().equalsIgnoreCase(a.getStatus()))
-                .count();
-    }
-
     default boolean existsByUserId(Long userId) {
         return findByUser_Id(userId) != null && !findByUser_Id(userId).isEmpty();
     }

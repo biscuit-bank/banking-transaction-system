@@ -2,7 +2,6 @@ package com.depi.bank.service;
 
 import com.depi.bank.domain.LuhnAccountNumberService;
 import com.depi.bank.domain.Account;
-import com.depi.bank.domain.Role;
 import com.depi.bank.domain.Transaction;
 import com.depi.bank.domain.User;
 import com.depi.bank.exception.BankException;
@@ -13,16 +12,12 @@ import com.depi.bank.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class AccountOpeningService {
@@ -41,16 +36,7 @@ public class AccountOpeningService {
     private final LuhnAccountNumberService luhnService;
     private final UserRepository userRepository;
     private final SecureRandom secureRandom = new SecureRandom();
-    private final Map<Object, User> userCache = new ConcurrentHashMap<>();
 
-    public AccountOpeningService(
-            AccountRepository accountRepository,
-            TransactionRepository transactionRepository,
-            LuhnAccountNumberService luhnService) {
-        this(accountRepository, transactionRepository, luhnService, null);
-    }
-
-    @org.springframework.beans.factory.annotation.Autowired
     public AccountOpeningService(
             AccountRepository accountRepository,
             TransactionRepository transactionRepository,
@@ -94,7 +80,7 @@ public class AccountOpeningService {
                 || initialDeposit.compareTo(MAX_CHECKING_OPENING) > 0) {
             throw new BankException(ErrorCode.INVALID_OPENING_AMOUNT);
         }
-        return openAccount(customerId, "CURRENT", initialDeposit, CHECKING_ANNUAL_RATE,
+        return openAccount(customerId, "CHECKING", initialDeposit, CHECKING_ANNUAL_RATE,
                 initialDeposit.compareTo(BigDecimal.ZERO) > 0);
     }
 
@@ -243,24 +229,8 @@ public class AccountOpeningService {
     }
 
     private long countOpenAccounts(Object customerId) {
-        long count = 0;
-        try {
-            count = Math.max(count, accountRepository.countByCustomerIdAndStatusNot(customerId, "CLOSED"));
-        } catch (Exception ignored) {
-        }
-        try {
-            Long uid = toLong(customerId);
-            count = Math.max(count, accountRepository.countByUser_IdAndStatusNot(uid, "CLOSED"));
-        } catch (Exception ignored) {
-        }
-        try {
-            count = Math.max(count, accountRepository.findAll().stream()
-                    .filter(a -> sameUser(a.getUser(), customerId))
-                    .filter(a -> !"CLOSED".equalsIgnoreCase(a.getStatus()))
-                    .count());
-        } catch (Exception ignored) {
-        }
-        return count;
+        Long userId = resolveUserId(customerId);
+        return accountRepository.countByUser_IdAndStatusNot(userId, "CLOSED");
     }
 
     private Account openAccount(Object customerId, String type, BigDecimal initialDeposit,
@@ -308,61 +278,34 @@ public class AccountOpeningService {
     }
 
     private User resolveUser(Object customerId) {
-        if (customerId instanceof User u) {
-            return u;
+        if (customerId instanceof User user) {
+            return user;
         }
-        User cached = userCache.get(customerId);
-        if (cached != null) {
-            return cached;
-        }
-        User user = null;
-        if (userRepository != null) {
-            String email = deterministicEmail(customerId);
-            user = userRepository.findByEmailIgnoreCase(email).orElse(null);
-            if (user == null) {
-                user = userRepository.saveAndFlush(new User("Customer", email, null, "password", Role.CUSTOMER, Instant.now()));
+        Long userId = resolveUserId(customerId);
+        return userRepository.findById(userId)
+                .orElseThrow(() -> new BankException(ErrorCode.INVALID_CREDENTIALS));
+    }
+
+    private Long resolveUserId(Object customerId) {
+        if (customerId instanceof User user) {
+            if (user.getId() == null) {
+                throw new BankException(ErrorCode.INVALID_CREDENTIALS);
             }
+            return user.getId();
         }
-        if (user == null) {
-            user = new User("Customer", deterministicEmail(customerId), null, "password", Role.CUSTOMER, Instant.now());
-            setUserId(user, toLong(customerId));
+        Long userId = toLong(customerId);
+        if (userId == null) {
+            throw new BankException(ErrorCode.INVALID_CREDENTIALS);
         }
-        userCache.put(customerId, user);
-        return user;
-    }
-
-    private String deterministicEmail(Object customerId) {
-        return "customer+" + String.valueOf(customerId) + "@example.com";
-    }
-
-    private boolean sameUser(User accountUser, Object customerId) {
-        if (customerId instanceof User u) {
-            return accountUser != null && accountUser.getId() != null && accountUser.getId().equals(u.getId());
-        }
-        Long id = toLong(customerId);
-        if (id == null) {
-            return accountUser == null;
-        }
-        return accountUser != null && id.equals(accountUser.getId());
+        return userId;
     }
 
     private Long toLong(Object o) {
         if (o instanceof Number n) return n.longValue();
-        if (o instanceof java.util.UUID uuid) return null;
         if (o instanceof String s) {
             try { return Long.parseLong(s); } catch (Exception e) { return null; }
         }
         return null;
-    }
-
-    private void setUserId(User user, Long id) {
-        if (id == null) return;
-        try {
-            Field f = User.class.getDeclaredField("id");
-            f.setAccessible(true);
-            f.set(user, id);
-        } catch (Exception ignored) {
-        }
     }
 
     private String generateReference(LocalDate date) {

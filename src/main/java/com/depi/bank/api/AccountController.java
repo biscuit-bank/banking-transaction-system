@@ -1,9 +1,11 @@
 package com.depi.bank.api;
 
 import com.depi.bank.domain.Account;
+import com.depi.bank.domain.User;
 import com.depi.bank.domain.account.AccountType;
 import com.depi.bank.exception.BankException;
 import com.depi.bank.exception.ErrorCode;
+import com.depi.bank.repository.UserRepository;
 import com.depi.bank.service.AccountClosureService;
 import com.depi.bank.service.AccountOpeningService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -21,8 +23,6 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.util.UUID;
 
 /**
  * Customer account opening (US-06 / US-07) and closure (US-09 / ACC-04).
@@ -33,11 +33,14 @@ public class AccountController {
 
     private final AccountOpeningService accountOpeningService;
     private final AccountClosureService accountClosureService;
+    private final UserRepository userRepository;
 
     public AccountController(AccountOpeningService accountOpeningService,
-                             AccountClosureService accountClosureService) {
+                             AccountClosureService accountClosureService,
+                             UserRepository userRepository) {
         this.accountOpeningService = accountOpeningService;
         this.accountClosureService = accountClosureService;
+        this.userRepository = userRepository;
     }
 
     public record OpenAccountRequest(
@@ -67,7 +70,7 @@ public class AccountController {
     @ResponseStatus(HttpStatus.CREATED)
     public AccountResponse openAccount(@Valid @RequestBody OpenAccountRequest request,
                                        Authentication authentication) {
-        UUID customerId = resolveCustomerId(authentication);
+        Long customerId = resolveCustomerId(authentication);
         BigDecimal openingDeposit = request.openingDepositEgp();
 
         Account account;
@@ -114,14 +117,13 @@ public class AccountController {
                 account.getMaturityDate());
     }
 
-    private UUID resolveCustomerId(Authentication authentication) {
+    private Long resolveCustomerId(Authentication authentication) {
         if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
             throw new BankException(ErrorCode.INVALID_CREDENTIALS);
         }
-        // Accounts opened through the API use a stable UUID derived from the authenticated
-        // customer identity so ownership remains consistent across requests.
-        return UUID.nameUUIDFromBytes(
-                authentication.getName().trim().toLowerCase().getBytes(StandardCharsets.UTF_8));
+        return userRepository.findByEmailIgnoreCase(authentication.getName().trim())
+                .map(User::getId)
+                .orElseThrow(() -> new BankException(ErrorCode.INVALID_CREDENTIALS));
     }
 }
 

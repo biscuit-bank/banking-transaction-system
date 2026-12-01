@@ -1,9 +1,12 @@
 package com.depi.bank.integration;
 
 import com.depi.bank.domain.Account;
+import com.depi.bank.domain.Role;
 import com.depi.bank.domain.Transaction;
+import com.depi.bank.domain.User;
 import com.depi.bank.repository.AccountRepository;
 import com.depi.bank.repository.TransactionRepository;
+import com.depi.bank.repository.UserRepository;
 import com.depi.bank.service.AccountOpeningService;
 import com.depi.bank.service.CheckingWithdrawalService;
 import com.depi.bank.service.OwnAccountTransferService;
@@ -44,9 +47,19 @@ class ConcurrencyIntegrationTest {
     @Autowired
     private TransactionRepository transactionRepository;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    private Long createCustomer() {
+        String email = "concurrency-" + UUID.randomUUID() + "@example.com";
+        User user = new User("Concurrency Test", email, null, "password-hash",
+                Role.CUSTOMER, java.time.Instant.now());
+        return userRepository.save(user).getId();
+    }
+
     @Test
     void tenConcurrentWithdrawals_noRaceAndConsistentLedger() throws Exception {
-        UUID customerId = UUID.randomUUID();
+        Long customerId = createCustomer();
         Account account = accountOpeningService.openCheckingAccount(customerId, BigDecimal.ZERO.setScale(2));
         String accountNumber = account.getAccountNumber();
 
@@ -93,7 +106,7 @@ class ConcurrencyIntegrationTest {
 
     @Test
     void tenConcurrentTransfers_noRaceAndConsistentLedger() throws Exception {
-        UUID customerId = UUID.randomUUID();
+        Long customerId = createCustomer();
         Account source = accountOpeningService.openCheckingAccount(customerId, new BigDecimal("200.00"));
         Account destination = accountOpeningService.openCheckingAccount(customerId, BigDecimal.ZERO.setScale(2));
         String srcNo = source.getAccountNumber();
