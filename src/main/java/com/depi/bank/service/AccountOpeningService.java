@@ -9,12 +9,14 @@ import com.depi.bank.exception.ErrorCode;
 import com.depi.bank.repository.AccountRepository;
 import com.depi.bank.repository.TransactionRepository;
 import com.depi.bank.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -35,6 +37,7 @@ public class AccountOpeningService {
     private final TransactionRepository transactionRepository;
     private final LuhnAccountNumberService luhnService;
     private final UserRepository userRepository;
+    private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public AccountOpeningService(
@@ -42,10 +45,22 @@ public class AccountOpeningService {
             TransactionRepository transactionRepository,
             LuhnAccountNumberService luhnService,
             UserRepository userRepository) {
+        this(accountRepository, transactionRepository, luhnService, userRepository,
+                Clock.system(ZoneId.of("Africa/Cairo")));
+    }
+
+    @Autowired
+    public AccountOpeningService(
+            AccountRepository accountRepository,
+            TransactionRepository transactionRepository,
+            LuhnAccountNumberService luhnService,
+            UserRepository userRepository,
+            Clock clock) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
         this.luhnService = luhnService;
         this.userRepository = userRepository;
+        this.clock = clock;
     }
 
     @Transactional
@@ -124,8 +139,8 @@ public class AccountOpeningService {
         BigDecimal normalizedDeposit = initialDeposit.setScale(2, RoundingMode.HALF_EVEN);
 
         User user = resolveUser(customerId);
-        Instant createdAt = Instant.now();
-        LocalDate maturityDate = createdAt.atZone(ZoneId.of("Africa/Cairo"))
+        Instant createdAt = Instant.now(clock);
+        LocalDate maturityDate = createdAt.atZone(clock.getZone())
                 .toLocalDate().plusMonths(termMonths);
 
         Account account = new Account(uniqueAccountNumber, user, "FIXED_DEPOSIT",
@@ -135,7 +150,7 @@ public class AccountOpeningService {
 
         Transaction initialLedger = new Transaction(
                 savedAccount.getAccountNumber(),
-                generateReference(createdAt.atZone(ZoneId.of("Africa/Cairo")).toLocalDate()),
+                generateReference(createdAt.atZone(clock.getZone()).toLocalDate()),
                 "DEPOSIT",
                 normalizedDeposit,
                 normalizedDeposit,
@@ -251,14 +266,15 @@ public class AccountOpeningService {
         Account savedAccount = accountRepository.save(account);
 
         if (createInitialDepositLedger && normalizedDeposit.compareTo(BigDecimal.ZERO) > 0) {
+            Instant createdAt = Instant.now(clock);
             Transaction initialLedger = new Transaction(
                     savedAccount.getAccountNumber(),
-                    generateReference(Instant.now().atZone(ZoneId.of("Africa/Cairo")).toLocalDate()),
+                    generateReference(createdAt.atZone(clock.getZone()).toLocalDate()),
                     "DEPOSIT",
                     normalizedDeposit,
                     normalizedDeposit,
                     "Initial deposit",
-                    Instant.now());
+                    createdAt);
             transactionRepository.save(initialLedger);
         }
 

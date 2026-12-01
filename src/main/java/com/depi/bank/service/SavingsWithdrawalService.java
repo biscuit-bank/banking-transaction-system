@@ -7,6 +7,7 @@ import com.depi.bank.exception.ErrorCode;
 import com.depi.bank.repository.AccountRepository;
 import com.depi.bank.repository.TransactionRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,7 +33,6 @@ public class SavingsWithdrawalService {
     private final BigDecimal maxDailyDebitEgp;
     private final BigDecimal maxMonthlyDebitEgp;
 
-    @Autowired
     public SavingsWithdrawalService(AccountRepository accountRepository, TransactionRepository transactionRepository) {
         this(accountRepository, transactionRepository, java.time.Clock.systemUTC(),
                 new BigDecimal("70000.00"), new BigDecimal("120000.00"), new BigDecimal("400000.00"));
@@ -43,9 +43,12 @@ public class SavingsWithdrawalService {
                 new BigDecimal("70000.00"), new BigDecimal("120000.00"), new BigDecimal("400000.00"));
     }
 
+    @Autowired
     public SavingsWithdrawalService(AccountRepository accountRepository, TransactionRepository transactionRepository,
-                                   Clock clock, BigDecimal maxSingleTxnEgp, BigDecimal maxDailyDebitEgp,
-                                   BigDecimal maxMonthlyDebitEgp) {
+                                   Clock clock,
+                                   @Value("${bank.limits.max-single-txn-egp:70000.00}") BigDecimal maxSingleTxnEgp,
+                                   @Value("${bank.limits.max-daily-debit-egp:120000.00}") BigDecimal maxDailyDebitEgp,
+                                   @Value("${bank.limits.max-monthly-debit-egp:400000.00}") BigDecimal maxMonthlyDebitEgp) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
         this.clock = clock;

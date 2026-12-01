@@ -7,14 +7,16 @@ import java.util.UUID;
 // customerId now Long
 
 @Entity
-@Table(name = "idempotency_keys")
+@Table(name = "idempotency_keys", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_idempotency_key_customer", columnNames = {"key", "customer_id"})
+})
 public class IdempotencyKey {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(nullable = false, unique = true, length = 128)
+    @Column(nullable = false, length = 128)
     private String key;
 
     @Column(nullable = false)

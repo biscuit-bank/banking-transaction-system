@@ -7,6 +7,7 @@ import com.depi.bank.exception.ErrorCode;
 import com.depi.bank.repository.AccountRepository;
 import com.depi.bank.repository.TransactionRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,7 +39,6 @@ public class InterCustomerTransferService {
     private final BigDecimal maxMonthlyDebitEgp;
     private final BigDecimal checkingOverdraftLimitEgp;
 
-    @Autowired
     public InterCustomerTransferService(AccountRepository accountRepository, TransactionRepository transactionRepository) {
         this(accountRepository, transactionRepository, Clock.systemUTC(),
                 new BigDecimal("70000.00"), new BigDecimal("120000.00"),
@@ -72,9 +72,13 @@ public class InterCustomerTransferService {
                 maxMonthlyDebitEgp, new BigDecimal("-1000.00"));
     }
 
+    @Autowired
     public InterCustomerTransferService(AccountRepository accountRepository, TransactionRepository transactionRepository,
-                                       Clock clock, BigDecimal maxSingleTxnEgp, BigDecimal maxDailyDebitEgp,
-                                       BigDecimal maxMonthlyDebitEgp, BigDecimal checkingOverdraftLimitEgp) {
+                                       Clock clock,
+                                       @Value("${bank.limits.max-single-txn-egp:70000.00}") BigDecimal maxSingleTxnEgp,
+                                       @Value("${bank.limits.max-daily-debit-egp:120000.00}") BigDecimal maxDailyDebitEgp,
+                                       @Value("${bank.limits.max-monthly-debit-egp:400000.00}") BigDecimal maxMonthlyDebitEgp,
+                                       @Value("${bank.checking.overdraft-limit-egp:-1000.00}") BigDecimal checkingOverdraftLimitEgp) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
         this.clock = clock;
@@ -117,8 +121,9 @@ public class InterCustomerTransferService {
 
         validateDailyAndMonthlyLimits(source, amount);
 
+        BigDecimal balanceBefore = source.getBalance();
         BigDecimal totalDebit = amount.add(fee).setScale(2, RoundingMode.HALF_EVEN);
-        BigDecimal sourceAfter = source.getBalance().subtract(totalDebit).setScale(2, RoundingMode.HALF_EVEN);
+        BigDecimal sourceAfter = balanceBefore.subtract(totalDebit).setScale(2, RoundingMode.HALF_EVEN);
         validateSourceBalance(source, sourceAfter);
 
         BigDecimal destinationAfter = destination.getBalance().add(amount).setScale(2, RoundingMode.HALF_EVEN);
@@ -129,12 +134,14 @@ public class InterCustomerTransferService {
         accountRepository.save(source);
         accountRepository.save(destination);
         Instant now = Instant.now(clock);
+        BigDecimal transferOutBalanceAfter =
+                balanceBefore.subtract(amount).setScale(2, RoundingMode.HALF_EVEN);
         transactionRepository.save(new Transaction(
                 source.getAccountNumber(),
                 generateReference(now),
                 "TRANSFER_OUT",
                 amount,
-                sourceAfter,
+                transferOutBalanceAfter,
                 "Inter-customer transfer out",
                 now));
         transactionRepository.save(new Transaction(
@@ -233,6 +240,12 @@ public class InterCustomerTransferService {
         if (("CURRENT".equalsIgnoreCase(source.getAccountType()) || "CHECKING".equalsIgnoreCase(source.getAccountType()))
                 && sourceAfter.compareTo(checkingOverdraftLimitEgp) < 0) {
             throw new BankException(ErrorCode.OVERDRAFT_LIMIT_EXCEEDED);
+        }
+        // A matured fixed deposit is withdrawn in full. The additional fee must never
+        // leave the fixed-deposit account with a negative balance.
+        if ("FIXED_DEPOSIT".equalsIgnoreCase(source.getAccountType())
+                && sourceAfter.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BankException(ErrorCode.INSUFFICIENT_FUNDS);
         }
     }
 

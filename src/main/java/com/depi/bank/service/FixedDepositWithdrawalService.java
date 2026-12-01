@@ -24,11 +24,11 @@ public class FixedDepositWithdrawalService {
     private final TransactionRepository transactionRepository;
     private final Clock clock;
 
-    @Autowired
     public FixedDepositWithdrawalService(AccountRepository accountRepository, TransactionRepository transactionRepository) {
         this(accountRepository, transactionRepository, java.time.Clock.systemUTC());
     }
 
+    @Autowired
     public FixedDepositWithdrawalService(AccountRepository accountRepository, TransactionRepository transactionRepository, Clock clock) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;

@@ -6,6 +6,7 @@ import com.depi.bank.exception.BankException;
 import com.depi.bank.exception.ErrorCode;
 import com.depi.bank.repository.AccountRepository;
 import com.depi.bank.repository.TransactionRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,6 +15,7 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 
 @Service
@@ -24,10 +26,18 @@ public class OwnAccountTransferService {
 
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
+    private final Clock clock;
 
     public OwnAccountTransferService(AccountRepository accountRepository, TransactionRepository transactionRepository) {
+        this(accountRepository, transactionRepository, Clock.system(ZoneId.of("Africa/Cairo")));
+    }
+
+    @Autowired
+    public OwnAccountTransferService(AccountRepository accountRepository, TransactionRepository transactionRepository,
+                                     Clock clock) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
+        this.clock = clock;
     }
 
     @Transactional
@@ -69,7 +79,7 @@ public class OwnAccountTransferService {
 
         accountRepository.save(source);
         accountRepository.save(destination);
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         transactionRepository.save(new Transaction(
                 source.getAccountNumber(),
                 generateReference(now),
@@ -106,7 +116,7 @@ public class OwnAccountTransferService {
         if (!"FIXED_DEPOSIT".equalsIgnoreCase(source.getAccountType())) {
             return;
         }
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         if (source.getMaturityDate() == null || today.isBefore(source.getMaturityDate())
                 || !source.isInterestCredited()) {
             throw new BankException(ErrorCode.FD_NOT_MATURE);
@@ -127,7 +137,7 @@ public class OwnAccountTransferService {
     }
 
     private String generateReference(Instant instant) {
-        LocalDate date = instant.atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+        LocalDate date = instant.atZone(clock.getZone()).toLocalDate();
         return "TXN-" + date.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) + "-"
                 + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
     }

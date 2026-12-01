@@ -13,6 +13,7 @@ import org.mockito.ArgumentCaptor;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -80,6 +82,36 @@ class InterCustomerTransferServiceTest {
         assertEquals("TRANSFER_OUT", captor.getAllValues().get(0).getType());
         assertEquals("TRANSFER_IN", captor.getAllValues().get(1).getType());
         assertEquals("FEE", captor.getAllValues().get(2).getType());
+    }
+
+    @Test
+    void transferOutAndFeeLedgerEntriesRecordTheirOwnBalanceAfter() {
+        service.transfer("799273987130", "799273987138", new BigDecimal("1000.00"));
+
+        ArgumentCaptor<Transaction> captor = ArgumentCaptor.forClass(Transaction.class);
+        verify(transactionRepository, times(3)).save(captor.capture());
+
+        Transaction transferOut = captor.getAllValues().get(0);
+        Transaction fee = captor.getAllValues().get(2);
+        assertEquals(0, transferOut.getBalanceAfter().compareTo(new BigDecimal("99000.00")));
+        assertEquals(0, fee.getBalanceAfter().compareTo(new BigDecimal("98999.00")));
+    }
+
+    @Test
+    void fixedDepositInterCustomerTransferCannotDropBalanceBelowZero() {
+        Account fixedDeposit = new Account("799273987130", null, "FIXED_DEPOSIT",
+                new BigDecimal("5850.00"), new BigDecimal("0.1775"), 12, LocalDate.parse("2026-10-01"));
+        fixedDeposit.setStatus("ACTIVE");
+        fixedDeposit.setInterestCredited(true);
+        when(accountRepository.findByAccountNumber("799273987130")).thenReturn(Optional.of(fixedDeposit));
+
+        BankException ex = assertThrows(BankException.class,
+                () -> service.transfer("799273987130", "799273987138", new BigDecimal("5850.00")));
+
+        assertEquals(ErrorCode.INSUFFICIENT_FUNDS, ex.getErrorCode());
+        assertEquals(0, fixedDeposit.getBalance().compareTo(new BigDecimal("5850.00")));
+        verify(accountRepository, never()).save(any(Account.class));
+        verify(transactionRepository, never()).save(any(Transaction.class));
     }
 
     @Test

@@ -95,9 +95,10 @@ public class AccountController {
             Authentication authentication,
             HttpServletRequest request) {
 
-        String actorEmail = authentication != null ? authentication.getName() : "SYSTEM";
+        Long customerId = resolveCustomerId(authentication);
+        String actorEmail = authentication.getName();
         Account closed = accountClosureService.closeAccount(
-                accountNumber, actorEmail, request.getRemoteAddr());
+                accountNumber, customerId, actorEmail, request.getRemoteAddr());
 
         return ResponseEntity.ok(new CloseAccountResponse(
                 closed.getAccountNumber(),
