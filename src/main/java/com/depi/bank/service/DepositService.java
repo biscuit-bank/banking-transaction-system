@@ -19,6 +19,7 @@ import java.util.UUID;
 @Service
 public class DepositService {
 
+    private static final BigDecimal MIN_DEPOSIT_EGP = new BigDecimal("10.00");
     private static final BigDecimal MAX_DEPOSIT_EGP = new BigDecimal("70000.00");
 
     private final AccountRepository accountRepository;
@@ -38,6 +39,9 @@ public class DepositService {
         }
 
         BigDecimal amount = amountEgp.setScale(2, RoundingMode.HALF_EVEN);
+        if (amount.compareTo(MIN_DEPOSIT_EGP) < 0) {
+            throw new BankException(ErrorCode.DEPOSIT_LIMIT_EXCEEDED);
+        }
         if (amount.compareTo(MAX_DEPOSIT_EGP) > 0) {
             throw new BankException(ErrorCode.TXN_LIMIT_EXCEEDED);
         }

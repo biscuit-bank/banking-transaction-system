@@ -4,10 +4,12 @@ import com.depi.bank.exception.BankException;
 import com.depi.bank.exception.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -49,6 +51,20 @@ public class GlobalExceptionHandler {
                 code.getDefaultMessage(),
                 request.getRequestURI(),
                 details
+        );
+        return ResponseEntity.badRequest().body(body);
+    }
+
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<ApiErrorResponse> handleUnreadablePayload(Exception ex, HttpServletRequest request) {
+        ErrorCode code = ErrorCode.VALIDATION_ERROR;
+        ApiErrorResponse body = new ApiErrorResponse(
+                Instant.now(clock),
+                code.getHttpStatus().value(),
+                code.name(),
+                "Malformed request body or invalid field format.",
+                request.getRequestURI(),
+                List.of()
         );
         return ResponseEntity.badRequest().body(body);
     }

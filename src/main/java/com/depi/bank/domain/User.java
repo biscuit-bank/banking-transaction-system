@@ -1,5 +1,6 @@
 package com.depi.bank.domain;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.Clock;
 import java.time.Instant;
@@ -25,6 +26,7 @@ public class User {
     @Column(name = "phone", length = 15)
     private String phone;
 
+    @JsonIgnore
     @Column(name = "password_hash", nullable = false, length = 60)
     private String passwordHash;
 
@@ -32,9 +34,11 @@ public class User {
     @Column(name = "role", nullable = false, length = 15)
     private Role role;
 
+    @JsonIgnore
     @Column(name = "failed_attempts", nullable = false)
     private int failedAttempts = 0;
 
+    @JsonIgnore
     @Column(name = "locked_until")
     private Instant lockedUntil;
 
@@ -84,9 +88,12 @@ public class User {
     public String getEmail() { return email; }
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = (phone != null && !phone.isBlank()) ? phone.trim() : null; }
+    @JsonIgnore
     public String getPasswordHash() { return passwordHash; }
     public Role getRole() { return role; }
+    @JsonIgnore
     public int getFailedAttempts() { return failedAttempts; }
+    @JsonIgnore
     public Instant getLockedUntil() { return lockedUntil; }
     public Instant getCreatedAt() { return createdAt; }
 }
