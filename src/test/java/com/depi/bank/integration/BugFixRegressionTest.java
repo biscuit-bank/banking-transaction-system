@@ -84,7 +84,7 @@ class BugFixRegressionTest {
     @Test
     @DisplayName("BUG-04: Non-numeric deposit amount returns HTTP 400 VALIDATION_ERROR instead of 500")
     void depositNonNumericAmount_returns400ValidationError() throws Exception {
-        String body = "{"accountNumber":"" + customerAccount.getAccountNumber() + "","amountEgp":"abc"}";
+        String body = "{\"accountNumber\":\"" + customerAccount.getAccountNumber() + "\",\"amountEgp\":\"abc\"}";
 
         mockMvc.perform(post("/api/v1/transactions/deposit")
                         .with(httpBasic(customerEmail, rawPass))
@@ -97,7 +97,7 @@ class BugFixRegressionTest {
     @Test
     @DisplayName("BUG-11: Deposit below 10.00 EGP minimum is rejected with 422 DEPOSIT_LIMIT_EXCEEDED")
     void depositBelowTenEgp_returns422DepositLimitExceeded() throws Exception {
-        String body = "{"accountNumber":"" + customerAccount.getAccountNumber() + "","amountEgp":5.00}";
+        String body = "{\"accountNumber\":\"" + customerAccount.getAccountNumber() + "\",\"amountEgp\":5.00}";
 
         mockMvc.perform(post("/api/v1/transactions/deposit")
                         .with(httpBasic(customerEmail, rawPass))
